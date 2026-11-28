@@ -1,0 +1,6 @@
+{
+  "name": "Easy File Organizer",
+  "description": "An Inbox-to-Outbox triage file organizer for audio files, text documents, photos, and videos with full device storage access.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
