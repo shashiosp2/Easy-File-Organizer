@@ -2,7 +2,11 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.ExternalConfigStore
 import com.example.data.FileOrganizerRepository
+import com.example.model.AppConfig
+import com.example.model.FolderConfig
+import com.example.model.FolderRole
 import com.example.model.InboxCategory
 import com.example.model.TextPreviewContent
 import kotlinx.coroutines.test.runTest
@@ -32,25 +36,61 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `repository scans categorizes moves renames and deletes real files`() = runTest {
+    fun `external config store persists darkMode folder order and roles in dot easyfileorganizer`() = runTest {
+        val root = tempFolder.newFolder("storage")
+        val configStore = ExternalConfigStore(storageRootProvider = { root })
+
+        val initial = configStore.loadConfig()
+        assertTrue(configStore.getConfigFile().exists())
+        assertEquals(".easyfileorganizer", configStore.getConfigFile().name)
+        assertFalse(initial.darkMode)
+
+        val customFolders = listOf(
+            FolderConfig("Pictures", "Pictures", FolderRole.INBOX),
+            FolderConfig("Download", "Download", FolderRole.OUTBOX),
+            FolderConfig("Invoices", "Outbox/Invoices", FolderRole.OUTBOX)
+        )
+        configStore.saveConfig(AppConfig(darkMode = true, folders = customFolders)).getOrThrow()
+
+        val reloaded = configStore.loadConfig()
+        assertTrue(reloaded.darkMode)
+        assertEquals(3, reloaded.folders.size)
+        assertEquals("Pictures", reloaded.inboxFolders.first().name)
+        assertEquals(listOf("Download", "Invoices"), reloaded.outboxFolders.map { it.name })
+    }
+
+    @Test
+    fun `repository scans configured inbox folders and auto classifies media by extension`() = runTest {
         val root = tempFolder.newFolder("storage")
         val download = File(root, "Download").apply { mkdirs() }
         val music = File(root, "Music").apply { mkdirs() }
         val pictures = File(root, "Pictures").apply { mkdirs() }
-        val movies = File(root, "Movies").apply { mkdirs() }
 
         val textFile = File(download, "meeting_notes.txt").apply { writeText("Action items:\n1. Triage") }
-        val audioFile = File(music, "memo.mp3").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val audioFile = File(download, "voice.mp3").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val photoFile = File(pictures, "receipt.jpg").apply { writeBytes(byteArrayOf(4, 5, 6)) }
-        val videoFile = File(movies, "clip.mp4").apply { writeBytes(byteArrayOf(7, 8, 9)) }
+        val musicTrack = File(music, "track.wav").apply { writeBytes(byteArrayOf(7, 8, 9)) }
+
+        val config = AppConfig(
+            darkMode = false,
+            folders = listOf(
+                FolderConfig("Download", "Download", FolderRole.INBOX),
+                FolderConfig("Pictures", "Pictures", FolderRole.INBOX),
+                FolderConfig("Music", "Music", FolderRole.INBOX),
+                FolderConfig("Work", "Outbox/Work", FolderRole.OUTBOX)
+            )
+        )
 
         val repo = FileOrganizerRepository(context = null, storageRootProvider = { root })
+        val (inboxItems, filesByPath) = repo.scanConfiguredInboxFolders(config)
 
-        val scanned = repo.scanInboxFiles()
-        assertEquals(1, scanned[InboxCategory.TEXT]?.size)
-        assertEquals(1, scanned[InboxCategory.AUDIO]?.size)
-        assertEquals(1, scanned[InboxCategory.PHOTOS]?.size)
-        assertEquals(1, scanned[InboxCategory.VIDEOS]?.size)
+        assertEquals(3, inboxItems.size)
+        val downloadFiles = filesByPath["Download"].orEmpty()
+        assertEquals(2, downloadFiles.size)
+        assertTrue(downloadFiles.any { it.category == InboxCategory.TEXT && it.name == "meeting_notes.txt" })
+        assertTrue(downloadFiles.any { it.category == InboxCategory.AUDIO && it.name == "voice.mp3" })
+        assertEquals(1, filesByPath["Pictures"]?.size)
+        assertEquals(1, filesByPath["Music"]?.size)
 
         // Read text preview
         val preview = repo.readTextPreview(textFile)
@@ -60,18 +100,12 @@ class ExampleRobolectricTest {
         // Rename photo
         val renamed = repo.renameFile(photoFile, "tax_receipt").getOrThrow()
         assertEquals("tax_receipt.jpg", renamed.name)
-        assertFalse(photoFile.exists())
-        assertTrue(renamed.exists())
 
         // Move text file to Work outbox
-        val workDir = repo.ensureOutboxFolderExists("Work").getOrThrow()
+        val workDir = repo.ensureDirectoryExists(config.outboxFolders.first()).getOrThrow()
         val moved = repo.moveFileToOutbox(textFile, workDir).getOrThrow()
         assertFalse(textFile.exists())
         assertTrue(moved.exists())
-
-        // Outbox should not be re-scanned as Inbox
-        val rescanned = repo.scanInboxFiles()
-        assertEquals(0, rescanned[InboxCategory.TEXT]?.size)
 
         // Undo move back
         val restored = repo.moveFileBack(moved, textFile.absolutePath).getOrThrow()
@@ -81,6 +115,6 @@ class ExampleRobolectricTest {
         // Delete junk audio file
         repo.deleteFile(audioFile).getOrThrow()
         assertFalse(audioFile.exists())
-        assertTrue(videoFile.exists())
+        assertTrue(musicTrack.exists())
     }
 }

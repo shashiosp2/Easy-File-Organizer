@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,8 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.FolderRole
 import com.example.model.OrganizedFileItem
 import com.example.model.OutboxFileEntry
 import com.example.model.OutboxFolder
@@ -133,40 +136,94 @@ fun DeleteConfirmDialog(
 }
 
 @Composable
-fun CreateOutboxFolderDialog(
+fun AddFolderDialog(
+    initialRole: FolderRole,
+    allowRoleSelection: Boolean,
     onDismiss: () -> Unit,
-    onCreateFolder: (String) -> Unit
+    onAddFolder: (String, FolderRole) -> Unit
 ) {
-    var folderName by remember { mutableStateOf("") }
+    var folderInput by remember { mutableStateOf("") }
+    var selectedRole by remember(initialRole) { mutableStateOf(initialRole) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Outbox Folder") },
+        title = {
+            Text(if (allowRoleSelection) "Add Folder" else "New Outbox Folder")
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Creates a new destination folder inside your Outbox directory.",
+                    text = if (selectedRole == FolderRole.OUTBOX) {
+                        "Enter a folder name or relative path (e.g., Receipts or Work/Invoices)."
+                    } else {
+                        "Enter an existing or new folder path under storage (e.g., Screenshots or Recordings)."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
                 OutlinedTextField(
-                    value = folderName,
-                    onValueChange = { folderName = it },
+                    value = folderInput,
+                    onValueChange = { folderInput = it },
                     singleLine = true,
-                    label = { Text("Folder name (e.g., Receipts)") },
+                    label = { Text("Folder name or path") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("new_folder_name_input")
                 )
+
+                if (allowRoleSelection) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FolderRole.entries.forEach { role ->
+                            val selected = selectedRole == role
+                            Surface(
+                                onClick = { selectedRole = role },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .testTag("add_folder_role_${role.name.lowercase()}")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = if (role == FolderRole.INBOX) "Inbox" else "Outbox",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onCreateFolder(folderName) },
-                enabled = folderName.isNotBlank(),
+                onClick = { onAddFolder(folderInput, selectedRole) },
+                enabled = folderInput.isNotBlank(),
                 modifier = Modifier.testTag("confirm_create_folder_button")
             ) {
-                Text("Create")
+                Text("Add")
             }
         },
         dismissButton = {

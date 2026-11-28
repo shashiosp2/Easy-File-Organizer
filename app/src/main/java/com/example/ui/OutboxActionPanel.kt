@@ -5,18 +5,20 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -37,7 +39,11 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.OutboxFolder
 
-@OptIn(ExperimentalLayoutApi::class)
+private val OUTBOX_BUTTON_WIDTH = 152.dp
+private val OUTBOX_BUTTON_HEIGHT = 48.dp
+private val OUTBOX_GRID_SPACING = 8.dp
+private val OUTBOX_GRID_HEIGHT = (OUTBOX_BUTTON_HEIGHT * 3) + (OUTBOX_GRID_SPACING * 2)
+
 @Composable
 fun OutboxActionPanel(
     outboxFolders: List<OutboxFolder>,
@@ -66,12 +72,13 @@ fun OutboxActionPanel(
                         Modifier
                     }
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(top = 10.dp, bottom = 10.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp),
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -93,34 +100,38 @@ fun OutboxActionPanel(
                 }
 
                 Text(
-                    text = "Hold folder to inspect",
+                    text = "Swipe ◄ ► • Hold to inspect",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            FlowRow(
+            // 3 rows tall, uniform button sizes, horizontally scrollable left & right
+            LazyHorizontalGrid(
+                rows = GridCells.Fixed(3),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(OUTBOX_GRID_HEIGHT)
                     .testTag("outbox_folders_grid"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                maxItemsInEachRow = 3
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(OUTBOX_GRID_SPACING),
+                verticalArrangement = Arrangement.spacedBy(OUTBOX_GRID_SPACING)
             ) {
-                outboxFolders.forEach { folder ->
+                items(
+                    items = outboxFolders,
+                    key = { it.config.relativePath }
+                ) { folder ->
                     OutboxFolderButton(
                         folder = folder,
                         enabled = hasActiveFile,
                         onMoveClick = { onMoveToFolder(folder) },
-                        onInspectClick = { onInspectFolder(folder) },
-                        modifier = Modifier.weight(1f, fill = true)
+                        onInspectClick = { onInspectFolder(folder) }
                     )
                 }
 
-                AddOutboxFolderButton(
-                    onClick = onAddNewFolderClick,
-                    modifier = Modifier.weight(1f, fill = true)
-                )
+                item(key = "add_new_outbox_folder_action") {
+                    AddOutboxFolderButton(onClick = onAddNewFolderClick)
+                }
             }
         }
     }
@@ -132,18 +143,17 @@ private fun OutboxFolderButton(
     folder: OutboxFolder,
     enabled: Boolean,
     onMoveClick: () -> Unit,
-    onInspectClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onInspectClick: () -> Unit
 ) {
     val containerColor = if (enabled) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
     } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
     }
     val contentColor = if (enabled) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
     }
 
     val tagSuffix = folder.name.lowercase().replace(" ", "_")
@@ -153,11 +163,12 @@ private fun OutboxFolderButton(
         color = containerColor,
         border = BorderStroke(
             1.dp,
-            if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+            if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
             else MaterialTheme.colorScheme.outlineVariant
         ),
-        modifier = modifier
-            .heightIn(min = 50.dp)
+        modifier = Modifier
+            .width(OUTBOX_BUTTON_WIDTH)
+            .height(OUTBOX_BUTTON_HEIGHT)
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
                 onClick = { if (enabled) onMoveClick() else onInspectClick() },
@@ -166,7 +177,9 @@ private fun OutboxFolderButton(
             .testTag("outbox_folder_$tagSuffix")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -178,7 +191,7 @@ private fun OutboxFolderButton(
                     imageVector = outboxFolderIcon(folder.name),
                     contentDescription = "Move to ${folder.name}",
                     tint = contentColor,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -194,7 +207,7 @@ private fun OutboxFolderButton(
                 Spacer(modifier = Modifier.width(4.dp))
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                 ) {
                     Text(
                         text = "${folder.fileCount}",
@@ -211,20 +224,22 @@ private fun OutboxFolderButton(
 
 @Composable
 private fun AddOutboxFolderButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = modifier
-            .heightIn(min = 50.dp)
+        modifier = Modifier
+            .width(OUTBOX_BUTTON_WIDTH)
+            .height(OUTBOX_BUTTON_HEIGHT)
             .testTag("add_outbox_folder_button")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -234,7 +249,7 @@ private fun AddOutboxFolderButton(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = stringResource(R.string.add_folder),
                 style = MaterialTheme.typography.labelLarge,

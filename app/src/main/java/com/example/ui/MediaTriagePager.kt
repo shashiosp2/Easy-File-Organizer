@@ -90,6 +90,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.InboxCategory
+import com.example.model.InboxFolderItem
 import com.example.model.OrganizedFileItem
 import com.example.model.TextPreviewContent
 import com.example.model.formatByteSize
@@ -104,7 +105,7 @@ import kotlin.math.sin
 
 @Composable
 fun MediaTriagePager(
-    category: InboxCategory,
+    selectedInboxFolder: InboxFolderItem?,
     files: List<OrganizedFileItem>,
     activeFileIndex: Int,
     totalInboxCount: Int,
@@ -138,8 +139,8 @@ fun MediaTriagePager(
     }
 
     if (files.isEmpty()) {
-        EmptyCategoryCard(
-            category = category,
+        EmptyInboxFolderCard(
+            selectedInboxFolder = selectedInboxFolder,
             totalInboxCount = totalInboxCount,
             onRescanClick = onRescanClick,
             onGenerateSampleFilesClick = onGenerateSampleFilesClick,
@@ -163,7 +164,7 @@ fun MediaTriagePager(
             }
     }
 
-    LaunchedEffect(safeIndex, files.size) {
+    LaunchedEffect(safeIndex, files.size, selectedInboxFolder?.config?.relativePath) {
         if (pagerState.currentPage != safeIndex && safeIndex in files.indices) {
             pagerState.scrollToPage(safeIndex)
         }
@@ -173,11 +174,10 @@ fun MediaTriagePager(
         modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Subtle triage counter & quick step arrows above card
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 4.dp),
+                .padding(horizontal = 20.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -284,7 +284,6 @@ private fun TriagePreviewCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Card Header: Source folder + Extension Badge + Quick Rename & Delete Junk Actions
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -297,17 +296,29 @@ private fun TriagePreviewCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // Auto-classified media category + extension pill
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = visual.container
                     ) {
-                        Text(
-                            text = item.extension,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = visual.accent,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = visual.icon,
+                                contentDescription = item.category.displayName,
+                                tint = visual.accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${item.category.displayName.uppercase()} • ${item.extension}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = visual.accent
+                            )
+                        }
                     }
 
                     Row(
@@ -318,7 +329,7 @@ private fun TriagePreviewCard(
                             imageVector = Icons.Rounded.FolderOpen,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = item.relativeFolder,
@@ -369,7 +380,6 @@ private fun TriagePreviewCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Interactive Media Preview Area
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -394,7 +404,6 @@ private fun TriagePreviewCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Card Footer: File name & exact byte size
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -615,7 +624,6 @@ private fun AudioPreviewBody(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // Animated Waveform Canvas
         WaveformVisualizer(
             progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
             isPlaying = isPlaying,
@@ -823,14 +831,16 @@ private fun TextPreviewBody(
 }
 
 @Composable
-private fun EmptyCategoryCard(
-    category: InboxCategory,
+private fun EmptyInboxFolderCard(
+    selectedInboxFolder: InboxFolderItem?,
     totalInboxCount: Int,
     onRescanClick: () -> Unit,
     onGenerateSampleFilesClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val visual = category.visualStyle()
+    val folderName = selectedInboxFolder?.config?.name ?: "Inbox"
+    val folderPath = selectedInboxFolder?.config?.relativePath ?: "device folders"
+
     Card(
         modifier = modifier
             .fillMaxSize()
@@ -853,28 +863,28 @@ private fun EmptyCategoryCard(
                     contentDescription = "All files organized",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(width = 210.dp, height = 148.dp)
+                        .size(width = 200.dp, height = 140.dp)
                         .clip(RoundedCornerShape(18.dp))
                 )
             } else {
                 Surface(
                     shape = CircleShape,
-                    color = visual.container,
-                    modifier = Modifier.size(68.dp)
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(64.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircleOutline,
                         contentDescription = null,
-                        tint = visual.accent,
-                        modifier = Modifier.padding(16.dp)
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(15.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "No ${category.displayName} Files in Inbox",
+                text = "No Files in \"$folderName\"",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
@@ -883,13 +893,13 @@ private fun EmptyCategoryCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Scanned ${category.folderSummary}. Everything here is clean!",
+                text = "Scanned $folderPath for Audio, Text, Photos, and Videos.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -6,33 +6,23 @@ import java.util.Locale
 
 enum class InboxCategory(
     val displayName: String,
-    val folderSummary: String,
-    val extensions: Set<String>,
-    val sourceFolders: List<String>
+    val extensions: Set<String>
 ) {
     AUDIO(
         displayName = "Audio",
-        folderSummary = "Music, Recordings, Download",
-        extensions = setOf("mp3", "wav", "m4a", "aac", "ogg", "flac", "opus", "wma"),
-        sourceFolders = listOf("Music", "Recordings", "Podcasts", "Audiobooks", "Download", "Downloads")
+        extensions = setOf("mp3", "wav", "m4a", "aac", "ogg", "flac", "opus", "wma")
     ),
     TEXT(
         displayName = "Text",
-        folderSummary = "Documents, Download",
-        extensions = setOf("txt", "md", "csv", "json", "xml", "log", "pdf", "rtf", "yaml", "yml", "ini"),
-        sourceFolders = listOf("Documents", "Download", "Downloads")
+        extensions = setOf("txt", "md", "csv", "json", "xml", "log", "pdf", "rtf", "yaml", "yml", "ini")
     ),
     PHOTOS(
         displayName = "Photos",
-        folderSummary = "Pictures, DCIM, Download",
-        extensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif"),
-        sourceFolders = listOf("Pictures", "DCIM", "Download", "Downloads")
+        extensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
     ),
     VIDEOS(
         displayName = "Videos",
-        folderSummary = "Movies, DCIM, Download",
-        extensions = setOf("mp4", "mkv", "webm", "mov", "3gp", "avi", "m4v"),
-        sourceFolders = listOf("Movies", "DCIM", "Download", "Downloads")
+        extensions = setOf("mp4", "mkv", "webm", "mov", "3gp", "avi", "m4v")
     );
 
     companion object {
@@ -40,6 +30,43 @@ enum class InboxCategory(
             val normalized = ext.lowercase(Locale.US)
             return entries.firstOrNull { normalized in it.extensions }
         }
+    }
+}
+
+enum class FolderRole {
+    INBOX,
+    OUTBOX
+}
+
+data class FolderConfig(
+    val name: String,
+    val relativePath: String,
+    val role: FolderRole
+)
+
+data class AppConfig(
+    val darkMode: Boolean = false,
+    val folders: List<FolderConfig> = defaultFolders()
+) {
+    val inboxFolders: List<FolderConfig>
+        get() = folders.filter { it.role == FolderRole.INBOX }
+
+    val outboxFolders: List<FolderConfig>
+        get() = folders.filter { it.role == FolderRole.OUTBOX }
+
+    companion object {
+        fun defaultFolders(): List<FolderConfig> = listOf(
+            FolderConfig(name = "Download", relativePath = "Download", role = FolderRole.INBOX),
+            FolderConfig(name = "Documents", relativePath = "Documents", role = FolderRole.INBOX),
+            FolderConfig(name = "Pictures", relativePath = "Pictures", role = FolderRole.INBOX),
+            FolderConfig(name = "Music", relativePath = "Music", role = FolderRole.INBOX),
+            FolderConfig(name = "Movies", relativePath = "Movies", role = FolderRole.INBOX),
+            FolderConfig(name = "DCIM", relativePath = "DCIM", role = FolderRole.INBOX),
+            FolderConfig(name = "Archive", relativePath = "Outbox/Archive", role = FolderRole.OUTBOX),
+            FolderConfig(name = "Work", relativePath = "Outbox/Work", role = FolderRole.OUTBOX),
+            FolderConfig(name = "Social Media", relativePath = "Outbox/Social Media", role = FolderRole.OUTBOX),
+            FolderConfig(name = "Projects", relativePath = "Outbox/Projects", role = FolderRole.OUTBOX)
+        )
     }
 }
 
@@ -56,18 +83,20 @@ data class OrganizedFileItem(
     val baseName: String get() = file.nameWithoutExtension
 }
 
-data class OutboxFolder(
-    val name: String,
+data class InboxFolderItem(
+    val config: FolderConfig,
     val directory: File,
     val fileCount: Int,
-    val isDefault: Boolean
-)
-
-data class CategoryStats(
-    val category: InboxCategory,
-    val count: Int,
     val totalBytes: Long
 )
+
+data class OutboxFolder(
+    val config: FolderConfig,
+    val directory: File,
+    val fileCount: Int
+) {
+    val name: String get() = config.name
+}
 
 sealed interface StoragePermissionState {
     data object Checking : StoragePermissionState
@@ -93,7 +122,7 @@ data class UndoableMove(
     val originalPath: String,
     val movedFile: File,
     val folderName: String,
-    val category: InboxCategory
+    val inboxPath: String
 )
 
 data class OutboxFileEntry(
@@ -105,24 +134,32 @@ data class OutboxFileEntry(
 
 data class OrganizerUiState(
     val permissionState: StoragePermissionState = StoragePermissionState.Checking,
+    val isDarkMode: Boolean = false,
     val isScanning: Boolean = false,
-    val selectedCategory: InboxCategory = InboxCategory.PHOTOS,
-    val filesByCategory: Map<InboxCategory, List<OrganizedFileItem>> = emptyMap(),
-    val categoryStats: List<CategoryStats> = InboxCategory.entries.map { CategoryStats(it, 0, 0L) },
+    val configFilePath: String = "",
+    val allConfiguredFolders: List<FolderConfig> = AppConfig.defaultFolders(),
+    val inboxFolders: List<InboxFolderItem> = emptyList(),
+    val selectedInboxPath: String = "",
+    val filesByInboxPath: Map<String, List<OrganizedFileItem>> = emptyMap(),
     val activeFileIndex: Int = 0,
     val outboxFolders: List<OutboxFolder> = emptyList(),
-    val outboxRootPath: String = "",
     val inspectedOutboxFolder: OutboxFolder? = null,
     val inspectedOutboxFiles: List<OutboxFileEntry> = emptyList(),
     val organizedThisSession: Int = 0,
-    val lastUndoMove: UndoableMove? = null,
-    val statusError: String? = null
+    val lastUndoMove: UndoableMove? = null
 ) {
-    val currentCategoryFiles: List<OrganizedFileItem>
-        get() = filesByCategory[selectedCategory].orEmpty()
+    val selectedInboxFolder: InboxFolderItem?
+        get() = inboxFolders.firstOrNull { it.config.relativePath == selectedInboxPath }
+            ?: inboxFolders.firstOrNull()
+
+    val currentFolderFiles: List<OrganizedFileItem>
+        get() {
+            val path = selectedInboxFolder?.config?.relativePath ?: return emptyList()
+            return filesByInboxPath[path].orEmpty()
+        }
 
     val totalInboxCount: Int
-        get() = filesByCategory.values.sumOf { it.size }
+        get() = filesByInboxPath.values.sumOf { it.size }
 }
 
 fun formatByteSize(bytes: Long): String {

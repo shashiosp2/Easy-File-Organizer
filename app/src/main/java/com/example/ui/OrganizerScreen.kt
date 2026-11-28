@@ -21,7 +21,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,7 +45,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -52,6 +54,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.model.FolderRole
 import com.example.model.OrganizedFileItem
 import com.example.model.StoragePermissionState
 import com.example.viewmodel.OrganizerUiEvent
@@ -66,9 +69,10 @@ fun OrganizerScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var showSettings by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<OrganizedFileItem?>(null) }
     var deleteTarget by remember { mutableStateOf<OrganizedFileItem?>(null) }
-    var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var addFolderDialogConfig by remember { mutableStateOf<Pair<FolderRole, Boolean>?>(null) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshPermissionAndScan()
@@ -100,118 +104,193 @@ fun OrganizerScreen(
         return
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.statusBars,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Text(
-                            text = "${uiState.totalInboxCount} files in Inbox",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                actions = {
-                    if (uiState.organizedThisSession > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.padding(end = 6.dp)
-                        ) {
+    if (showSettings) {
+        SettingsScreen(
+            folders = uiState.allConfiguredFolders,
+            configFilePath = uiState.configFilePath,
+            onBack = { showSettings = false },
+            onAddFolderClick = { addFolderDialogConfig = FolderRole.INBOX to true },
+            onMoveUp = viewModel::moveFolderUp,
+            onMoveDown = viewModel::moveFolderDown,
+            onRoleChanged = viewModel::setFolderRole,
+            onRemoveFolder = viewModel::removeFolder,
+            onResetDefaults = viewModel::resetDefaultFolders,
+            modifier = modifier
+        )
+    } else {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.statusBars,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
                             Text(
-                                text = "${uiState.organizedThisSession} sorted",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                text = "${uiState.totalInboxCount} files in Inbox",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    actions = {
+                        if (uiState.organizedThisSession > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.padding(end = 4.dp)
+                            ) {
+                                Text(
+                                    text = "${uiState.organizedThisSession} sorted",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        // Dark / Light Mode toggle right beside Refresh
+                        IconButton(
+                            onClick = viewModel::toggleDarkMode,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("theme_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = stringResource(R.string.toggle_theme)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = viewModel::rescanStorage,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("rescan_storage_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = stringResource(R.string.rescan_storage)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { showSettings = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = stringResource(R.string.settings_title)
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                    )
+                )
+            }
+        ) { innerPadding ->
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                val isWideScreen = maxWidth >= 720.dp
+                val hasActiveFile = uiState.currentFolderFiles.isNotEmpty()
+
+                if (isWideScreen) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .width(360.dp)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (uiState.isScanning) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            Text(
+                                text = stringResource(R.string.inbox_header),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            InboxFoldersBar(
+                                inboxFolders = uiState.inboxFolders,
+                                selectedInboxPath = uiState.selectedInboxPath,
+                                onSelectInboxFolder = viewModel::selectInboxFolder
+                            )
+                            OutboxActionPanel(
+                                outboxFolders = uiState.outboxFolders,
+                                hasActiveFile = hasActiveFile,
+                                applyNavigationBarInsets = false,
+                                onMoveToFolder = viewModel::moveCurrentFileToOutbox,
+                                onInspectFolder = viewModel::openOutboxInspector,
+                                onAddNewFolderClick = { addFolderDialogConfig = FolderRole.OUTBOX to false }
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        ) {
+                            MediaTriagePager(
+                                selectedInboxFolder = uiState.selectedInboxFolder,
+                                files = uiState.currentFolderFiles,
+                                activeFileIndex = uiState.activeFileIndex,
+                                totalInboxCount = uiState.totalInboxCount,
+                                isScanning = uiState.isScanning,
+                                onPageChanged = viewModel::setActiveFileIndex,
+                                onRenameClick = { renameTarget = it },
+                                onDeleteClick = { deleteTarget = it },
+                                onRescanClick = viewModel::rescanStorage,
+                                onGenerateSampleFilesClick = viewModel::generateSampleFilesOnDisk,
+                                loadTextPreview = viewModel::loadTextPreview
                             )
                         }
                     }
-
-                    IconButton(
-                        onClick = viewModel::rescanStorage,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("rescan_storage_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = stringResource(R.string.rescan_storage)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
-                )
-            )
-        }
-    ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            val isWideScreen = maxWidth >= 720.dp
-            val hasActiveFile = uiState.currentCategoryFiles.isNotEmpty()
-
-            if (isWideScreen) {
-                // Expanded / Tablet Adaptive Layout
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
+                } else {
                     Column(
-                        modifier = Modifier
-                            .width(340.dp)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.fillMaxSize()
                     ) {
                         if (uiState.isScanning) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
                         }
-                        Text(
-                            text = stringResource(R.string.inbox_header),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                        InboxCategoriesCarousel(
-                            stats = uiState.categoryStats,
-                            selectedCategory = uiState.selectedCategory,
-                            onSelectCategory = viewModel::selectCategory
-                        )
-                        OutboxActionPanel(
-                            outboxFolders = uiState.outboxFolders,
-                            hasActiveFile = hasActiveFile,
-                            applyNavigationBarInsets = false,
-                            onMoveToFolder = viewModel::moveCurrentFileToOutbox,
-                            onInspectFolder = viewModel::openOutboxInspector,
-                            onAddNewFolderClick = { showCreateFolderDialog = true }
-                        )
-                    }
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    ) {
+                        // Top UI: Single-line Inbox Folder selector
+                        InboxFoldersBar(
+                            inboxFolders = uiState.inboxFolders,
+                            selectedInboxPath = uiState.selectedInboxPath,
+                            onSelectInboxFolder = viewModel::selectInboxFolder,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+                        )
+
+                        // Center UI: Swipeable Media Triage Card
                         MediaTriagePager(
-                            category = uiState.selectedCategory,
-                            files = uiState.currentCategoryFiles,
+                            selectedInboxFolder = uiState.selectedInboxFolder,
+                            files = uiState.currentFolderFiles,
                             activeFileIndex = uiState.activeFileIndex,
                             totalInboxCount = uiState.totalInboxCount,
                             isScanning = uiState.isScanning,
@@ -220,61 +299,24 @@ fun OrganizerScreen(
                             onDeleteClick = { deleteTarget = it },
                             onRescanClick = viewModel::rescanStorage,
                             onGenerateSampleFilesClick = viewModel::generateSampleFilesOnDisk,
-                            loadTextPreview = viewModel::loadTextPreview
-                        )
-                    }
-                }
-            } else {
-                // Standard Handheld Portrait 3-Zone Layout: Top Carousel -> Center Pager -> Bottom Outbox
-                Column(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    if (uiState.isScanning) {
-                        LinearProgressIndicator(
+                            loadTextPreview = viewModel::loadTextPreview,
                             modifier = Modifier
+                                .weight(1f)
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        // Bottom UI: 3-row uniform horizontal scrolling Outbox grid
+                        OutboxActionPanel(
+                            outboxFolders = uiState.outboxFolders,
+                            hasActiveFile = hasActiveFile,
+                            applyNavigationBarInsets = true,
+                            onMoveToFolder = viewModel::moveCurrentFileToOutbox,
+                            onInspectFolder = viewModel::openOutboxInspector,
+                            onAddNewFolderClick = { addFolderDialogConfig = FolderRole.OUTBOX to false }
+                        )
                     }
-
-                    // Top UI: Inbox Categories Carousel
-                    InboxCategoriesCarousel(
-                        stats = uiState.categoryStats,
-                        selectedCategory = uiState.selectedCategory,
-                        onSelectCategory = viewModel::selectCategory,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
-                    )
-
-                    // Center UI: Swipeable Media Triage Card
-                    MediaTriagePager(
-                        category = uiState.selectedCategory,
-                        files = uiState.currentCategoryFiles,
-                        activeFileIndex = uiState.activeFileIndex,
-                        totalInboxCount = uiState.totalInboxCount,
-                        isScanning = uiState.isScanning,
-                        onPageChanged = viewModel::setActiveFileIndex,
-                        onRenameClick = { renameTarget = it },
-                        onDeleteClick = { deleteTarget = it },
-                        onRescanClick = viewModel::rescanStorage,
-                        onGenerateSampleFilesClick = viewModel::generateSampleFilesOnDisk,
-                        loadTextPreview = viewModel::loadTextPreview,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    // Bottom UI: Outbox Folder Action Buttons
-                    OutboxActionPanel(
-                        outboxFolders = uiState.outboxFolders,
-                        hasActiveFile = hasActiveFile,
-                        applyNavigationBarInsets = true,
-                        onMoveToFolder = viewModel::moveCurrentFileToOutbox,
-                        onInspectFolder = viewModel::openOutboxInspector,
-                        onAddNewFolderClick = { showCreateFolderDialog = true }
-                    )
                 }
             }
         }
@@ -302,12 +344,14 @@ fun OrganizerScreen(
         )
     }
 
-    if (showCreateFolderDialog) {
-        CreateOutboxFolderDialog(
-            onDismiss = { showCreateFolderDialog = false },
-            onCreateFolder = { name ->
-                viewModel.addOutboxFolder(name)
-                showCreateFolderDialog = false
+    addFolderDialogConfig?.let { (initialRole, allowRoleSelection) ->
+        AddFolderDialog(
+            initialRole = initialRole,
+            allowRoleSelection = allowRoleSelection,
+            onDismiss = { addFolderDialogConfig = null },
+            onAddFolder = { name, role ->
+                viewModel.addFolder(name, role)
+                addFolderDialogConfig = null
             }
         )
     }

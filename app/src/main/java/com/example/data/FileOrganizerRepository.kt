@@ -9,7 +9,10 @@ import android.graphics.pdf.PdfRenderer
 import android.media.MediaScannerConnection
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import com.example.model.AppConfig
+import com.example.model.FolderConfig
 import com.example.model.InboxCategory
+import com.example.model.InboxFolderItem
 import com.example.model.OrganizedFileItem
 import com.example.model.OutboxFileEntry
 import com.example.model.OutboxFolder
@@ -31,70 +34,78 @@ class FileOrganizerRepository(
 ) {
 
     companion object {
-        val DEFAULT_OUTBOX_FOLDERS = listOf("Archive", "Work", "Social Media", "Projects")
-        const val OUTBOX_ROOT_FOLDER_NAME = "Outbox"
         private const val MAX_SCAN_DEPTH = 4
         private val SKIPPED_DIR_NAMES = setOf("android", "obb", "data", "lost+found", "thumbnails", ".thumbnails")
     }
 
     fun getStorageRoot(): File = storageRootProvider()
 
-    fun getOutboxRoot(): File = File(getStorageRoot(), OUTBOX_ROOT_FOLDER_NAME)
+    fun resolveFolderFile(relativePath: String): File {
+        val candidate = File(relativePath)
+        return if (candidate.isAbsolute) candidate else File(getStorageRoot(), relativePath)
+    }
 
-    suspend fun scanInboxFiles(): Map<InboxCategory, List<OrganizedFileItem>> = withContext(Dispatchers.IO) {
+    suspend fun scanConfiguredInboxFolders(
+        config: AppConfig
+    ): Pair<List<InboxFolderItem>, Map<String, List<OrganizedFileItem>>> = withContext(Dispatchers.IO) {
         val root = getStorageRoot()
-        val outboxRootPath = runCatching { getOutboxRoot().canonicalPath }.getOrElse { getOutboxRoot().absolutePath }
-        val results = InboxCategory.entries.associateWith { mutableListOf<OrganizedFileItem>() }
-        val seenPaths = HashSet<String>()
+        val outboxCanonicalPaths = config.outboxFolders.map { folder ->
+            val dir = resolveFolderFile(folder.relativePath)
+            runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath }
+        }.toSet()
 
-        if (!root.exists() || !root.isDirectory) {
-            return@withContext results
-        }
+        val folderItems = mutableListOf<InboxFolderItem>()
+        val filesByPath = linkedMapOf<String, List<OrganizedFileItem>>()
 
-        // Scan loose files directly inside root storage (depth 0)
-        root.listFiles()?.forEach { entry ->
-            if (entry.isFile && !entry.name.startsWith(".")) {
-                classifyAndAdd(entry, root, results, seenPaths)
-            }
-        }
+        for (inboxConfig in config.inboxFolders) {
+            val dir = resolveFolderFile(inboxConfig.relativePath)
+            val scannedFiles = mutableListOf<OrganizedFileItem>()
+            val seenFilePaths = HashSet<String>()
 
-        // Scan each category's target folders
-        val folderNamesToScan = InboxCategory.entries
-            .flatMap { it.sourceFolders }
-            .distinct()
-
-        for (folderName in folderNamesToScan) {
-            val folder = File(root, folderName)
-            if (folder.exists() && folder.isDirectory) {
+            if (dir.exists() && dir.isDirectory) {
                 scanDirectoryRecursively(
-                    dir = folder,
+                    dir = dir,
+                    inboxRoot = dir,
                     storageRoot = root,
-                    outboxRootPath = outboxRootPath,
+                    outboxCanonicalPaths = outboxCanonicalPaths,
                     depth = 0,
-                    results = results,
-                    seenPaths = seenPaths
+                    results = scannedFiles,
+                    seenPaths = seenFilePaths
                 )
             }
+
+            val sorted = scannedFiles.sortedByDescending { it.lastModified }
+            filesByPath[inboxConfig.relativePath] = sorted
+            folderItems.add(
+                InboxFolderItem(
+                    config = inboxConfig,
+                    directory = dir,
+                    fileCount = sorted.size,
+                    totalBytes = sorted.sumOf { it.sizeBytes }
+                )
+            )
         }
 
-        results.mapValues { (_, list) ->
-            list.sortedByDescending { it.lastModified }
-        }
+        folderItems to filesByPath
     }
 
     private fun scanDirectoryRecursively(
         dir: File,
+        inboxRoot: File,
         storageRoot: File,
-        outboxRootPath: String,
+        outboxCanonicalPaths: Set<String>,
         depth: Int,
-        results: Map<InboxCategory, MutableList<OrganizedFileItem>>,
+        results: MutableList<OrganizedFileItem>,
         seenPaths: MutableSet<String>
     ) {
         if (depth > MAX_SCAN_DEPTH) return
         val canonical = runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath }
-        if (canonical == outboxRootPath || canonical.startsWith("$outboxRootPath${File.separator}")) {
+
+        // Skip any folder marked as Outbox so organized files never loop back into Inbox
+        if (canonical in outboxCanonicalPaths || outboxCanonicalPaths.any { canonical.startsWith("$it${File.separator}") }) {
             return
         }
+
         val dirNameLower = dir.name.lowercase(Locale.US)
         if (dir.name.startsWith(".") || dirNameLower in SKIPPED_DIR_NAMES) {
             return
@@ -106,22 +117,24 @@ class FileOrganizerRepository(
             if (child.isDirectory) {
                 scanDirectoryRecursively(
                     dir = child,
+                    inboxRoot = inboxRoot,
                     storageRoot = storageRoot,
-                    outboxRootPath = outboxRootPath,
+                    outboxCanonicalPaths = outboxCanonicalPaths,
                     depth = depth + 1,
                     results = results,
                     seenPaths = seenPaths
                 )
             } else if (child.isFile) {
-                classifyAndAdd(child, storageRoot, results, seenPaths)
+                classifyAndAdd(child, inboxRoot, storageRoot, results, seenPaths)
             }
         }
     }
 
     private fun classifyAndAdd(
         file: File,
+        inboxRoot: File,
         storageRoot: File,
-        results: Map<InboxCategory, MutableList<OrganizedFileItem>>,
+        results: MutableList<OrganizedFileItem>,
         seenPaths: MutableSet<String>
     ) {
         val ext = file.extension.lowercase(Locale.US)
@@ -130,15 +143,15 @@ class FileOrganizerRepository(
         val canonicalPath = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
         if (!seenPaths.add(canonicalPath)) return
 
-        val parentCanonical = file.parentFile?.absolutePath.orEmpty()
+        val parentPath = file.parentFile?.absolutePath.orEmpty()
         val rootPath = storageRoot.absolutePath
-        val relative = if (parentCanonical.startsWith(rootPath)) {
-            parentCanonical.removePrefix(rootPath).trimStart(File.separatorChar).ifEmpty { "Internal Storage" }
+        val relative = if (parentPath.startsWith(rootPath)) {
+            parentPath.removePrefix(rootPath).trimStart(File.separatorChar).ifEmpty { inboxRoot.name }
         } else {
-            file.parentFile?.name ?: "Storage"
+            file.parentFile?.name ?: inboxRoot.name
         }
 
-        results[category]?.add(
+        results.add(
             OrganizedFileItem(
                 file = file,
                 name = file.name,
@@ -151,40 +164,25 @@ class FileOrganizerRepository(
         )
     }
 
-    suspend fun loadOutboxFolders(customFolderNames: List<String>): List<OutboxFolder> = withContext(Dispatchers.IO) {
-        val outboxRoot = getOutboxRoot()
-        val diskFolderNames = outboxRoot.listFiles()
-            ?.filter { it.isDirectory && !it.name.startsWith(".") }
-            ?.map { it.name }
-            .orEmpty()
-
-        val orderedNames = linkedSetOf<String>().apply {
-            addAll(DEFAULT_OUTBOX_FOLDERS)
-            addAll(customFolderNames)
-            addAll(diskFolderNames.sorted())
-        }
-
-        orderedNames.map { name ->
-            val dir = File(outboxRoot, name)
+    suspend fun loadOutboxFolders(config: AppConfig): List<OutboxFolder> = withContext(Dispatchers.IO) {
+        config.outboxFolders.map { folderConfig ->
+            val dir = resolveFolderFile(folderConfig.relativePath)
             val count = if (dir.exists() && dir.isDirectory) {
                 dir.listFiles()?.count { it.isFile && !it.name.startsWith(".") } ?: 0
             } else {
                 0
             }
             OutboxFolder(
-                name = name,
+                config = folderConfig,
                 directory = dir,
-                fileCount = count,
-                isDefault = name in DEFAULT_OUTBOX_FOLDERS
+                fileCount = count
             )
         }
     }
 
-    suspend fun ensureOutboxFolderExists(folderName: String): Result<File> = withContext(Dispatchers.IO) {
+    suspend fun ensureDirectoryExists(folderConfig: FolderConfig): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val sanitized = folderName.trim().replace("/", "_").replace("\\", "_")
-            require(sanitized.isNotEmpty()) { "Folder name cannot be empty" }
-            val dir = File(getOutboxRoot(), sanitized)
+            val dir = resolveFolderFile(folderConfig.relativePath)
             if (!dir.exists() && !dir.mkdirs()) {
                 throw IllegalStateException("Could not create folder ${dir.absolutePath}")
             }
@@ -347,7 +345,6 @@ class FileOrganizerRepository(
 
             var created = 0
 
-            // 1. Sample Text Files
             val noteFile = File(documentsDir, "Q4_Project_Brief.md")
             if (!noteFile.exists()) {
                 noteFile.writeText(
@@ -383,7 +380,6 @@ class FileOrganizerRepository(
                 created++
             }
 
-            // 2. Sample PNG Photo
             val photoFile = File(picturesDir, "studio_color_swatch.png")
             if (!photoFile.exists()) {
                 val bmp = Bitmap.createBitmap(900, 700, Bitmap.Config.ARGB_8888)
@@ -403,7 +399,6 @@ class FileOrganizerRepository(
                 created++
             }
 
-            // 3. Sample WAV Audio Clip (3-second pleasant chord chime)
             val audioFile = File(musicDir, "voice_memo_chime.wav")
             if (!audioFile.exists()) {
                 writeSynthesizedWav(audioFile, durationSeconds = 3)
@@ -445,13 +440,13 @@ class FileOrganizerRepository(
         header.putInt(36 + dataSize)
         header.put("WAVE".toByteArray(Charsets.US_ASCII))
         header.put("fmt ".toByteArray(Charsets.US_ASCII))
-        header.putInt(16) // Subchunk1Size (PCM)
-        header.putShort(1) // AudioFormat = PCM
-        header.putShort(1) // NumChannels = Mono
+        header.putInt(16)
+        header.putShort(1)
+        header.putShort(1)
         header.putInt(sampleRate)
-        header.putInt(sampleRate * 2) // ByteRate
-        header.putShort(2) // BlockAlign
-        header.putShort(16) // BitsPerSample
+        header.putInt(sampleRate * 2)
+        header.putShort(2)
+        header.putShort(16)
         header.put("data".toByteArray(Charsets.US_ASCII))
         header.putInt(dataSize)
         byteOut.write(header.array())
