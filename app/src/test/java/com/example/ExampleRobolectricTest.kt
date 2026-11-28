@@ -36,7 +36,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `external config store persists darkMode folder order and roles in dot easyfileorganizer`() = runTest {
+    fun `external config store persists darkMode folder names paths and roles in dot easyfileorganizer`() = runTest {
         val root = tempFolder.newFolder("storage")
         val configStore = ExternalConfigStore(storageRootProvider = { root })
 
@@ -45,8 +45,16 @@ class ExampleRobolectricTest {
         assertEquals(".easyfileorganizer", configStore.getConfigFile().name)
         assertFalse(initial.darkMode)
 
+        val quickShareFolder = configStore.normalizeFolderConfig(
+            displayName = "quickshare",
+            inputPath = "Download/Quick Share",
+            defaultRole = FolderRole.INBOX
+        )
+        assertEquals("quickshare", quickShareFolder.name)
+        assertEquals("Download/Quick Share", quickShareFolder.relativePath)
+
         val customFolders = listOf(
-            FolderConfig("Pictures", "Pictures", FolderRole.INBOX),
+            quickShareFolder,
             FolderConfig("Download", "Download", FolderRole.OUTBOX),
             FolderConfig("Invoices", "Outbox/Invoices", FolderRole.OUTBOX)
         )
@@ -55,19 +63,22 @@ class ExampleRobolectricTest {
         val reloaded = configStore.loadConfig()
         assertTrue(reloaded.darkMode)
         assertEquals(3, reloaded.folders.size)
-        assertEquals("Pictures", reloaded.inboxFolders.first().name)
+        assertEquals("quickshare", reloaded.inboxFolders.first().name)
+        assertEquals("Download/Quick Share", reloaded.inboxFolders.first().relativePath)
         assertEquals(listOf("Download", "Invoices"), reloaded.outboxFolders.map { it.name })
     }
 
     @Test
-    fun `repository scans configured inbox folders and auto classifies media by extension`() = runTest {
+    fun `repository scans only direct files and excludes nested folder files`() = runTest {
         val root = tempFolder.newFolder("storage")
         val download = File(root, "Download").apply { mkdirs() }
+        val quickShare = File(download, "Quick Share").apply { mkdirs() }
         val music = File(root, "Music").apply { mkdirs() }
         val pictures = File(root, "Pictures").apply { mkdirs() }
 
         val textFile = File(download, "meeting_notes.txt").apply { writeText("Action items:\n1. Triage") }
         val audioFile = File(download, "voice.mp3").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val nestedFile = File(quickShare, "nested_photo.jpg").apply { writeBytes(byteArrayOf(10, 11)) }
         val photoFile = File(pictures, "receipt.jpg").apply { writeBytes(byteArrayOf(4, 5, 6)) }
         val musicTrack = File(music, "track.wav").apply { writeBytes(byteArrayOf(7, 8, 9)) }
 
@@ -75,6 +86,7 @@ class ExampleRobolectricTest {
             darkMode = false,
             folders = listOf(
                 FolderConfig("Download", "Download", FolderRole.INBOX),
+                FolderConfig("quickshare", "Download/Quick Share", FolderRole.INBOX),
                 FolderConfig("Pictures", "Pictures", FolderRole.INBOX),
                 FolderConfig("Music", "Music", FolderRole.INBOX),
                 FolderConfig("Work", "Outbox/Work", FolderRole.OUTBOX)
@@ -84,13 +96,18 @@ class ExampleRobolectricTest {
         val repo = FileOrganizerRepository(context = null, storageRootProvider = { root })
         val (inboxItems, filesByPath) = repo.scanConfiguredInboxFolders(config)
 
-        assertEquals(3, inboxItems.size)
+        assertEquals(4, inboxItems.size)
         val downloadFiles = filesByPath["Download"].orEmpty()
+        // Only direct files inside Download (nested_photo.jpg inside Download/Quick Share must NOT appear in Download)
         assertEquals(2, downloadFiles.size)
+        assertFalse(downloadFiles.any { it.name == "nested_photo.jpg" })
         assertTrue(downloadFiles.any { it.category == InboxCategory.TEXT && it.name == "meeting_notes.txt" })
         assertTrue(downloadFiles.any { it.category == InboxCategory.AUDIO && it.name == "voice.mp3" })
-        assertEquals(1, filesByPath["Pictures"]?.size)
-        assertEquals(1, filesByPath["Music"]?.size)
+
+        val quickShareFiles = filesByPath["Download/Quick Share"].orEmpty()
+        assertEquals(1, quickShareFiles.size)
+        assertEquals("nested_photo.jpg", quickShareFiles.first().name)
+        assertTrue(nestedFile.exists())
 
         // Read text preview
         val preview = repo.readTextPreview(textFile)

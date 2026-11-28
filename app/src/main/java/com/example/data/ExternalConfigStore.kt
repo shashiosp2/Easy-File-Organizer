@@ -47,32 +47,46 @@ class ExternalConfigStore(
         }
     }
 
-    fun normalizeRelativePath(inputPath: String, defaultRole: FolderRole): FolderConfig {
+    fun normalizeFolderConfig(
+        displayName: String,
+        inputPath: String,
+        defaultRole: FolderRole
+    ): FolderConfig {
         val rootPath = storageRootProvider().absolutePath.trimEnd('/')
-        var cleaned = inputPath.trim()
+        var cleanedPath = inputPath.trim()
             .removePrefix("/sdcard/")
             .removePrefix("/sdcard")
             .removePrefix("$rootPath/")
             .removePrefix(rootPath)
             .trim('/')
 
-        if (cleaned.isEmpty()) {
-            cleaned = if (defaultRole == FolderRole.OUTBOX) "Outbox/New Folder" else "Download"
+        val cleanName = displayName.trim()
+        if (cleanedPath.isEmpty()) {
+            cleanedPath = if (cleanName.isNotEmpty()) {
+                cleanName
+            } else if (defaultRole == FolderRole.OUTBOX) {
+                "Outbox/New Folder"
+            } else {
+                "Download"
+            }
         }
 
         val relativePath = if (
             defaultRole == FolderRole.OUTBOX &&
-            !cleaned.contains('/') &&
-            !File(storageRootProvider(), cleaned).exists()
+            !cleanedPath.contains('/') &&
+            !File(storageRootProvider(), cleanedPath).exists()
         ) {
-            "Outbox/$cleaned"
+            "Outbox/$cleanedPath"
         } else {
-            cleaned
+            cleanedPath
         }
 
-        val displayName = relativePath.substringAfterLast('/').ifBlank { relativePath }
+        val resolvedName = cleanName.ifBlank {
+            relativePath.substringAfterLast('/').ifBlank { relativePath }
+        }
+
         return FolderConfig(
-            name = displayName,
+            name = resolvedName,
             relativePath = relativePath,
             role = defaultRole
         )

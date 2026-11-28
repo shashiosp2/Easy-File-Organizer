@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
@@ -64,6 +65,7 @@ fun SettingsScreen(
     onMoveUp: (Int) -> Unit,
     onMoveDown: (Int) -> Unit,
     onRoleChanged: (String, FolderRole) -> Unit,
+    onEditFolder: (FolderConfig) -> Unit,
     onRemoveFolder: (String) -> Unit,
     onResetDefaults: () -> Unit,
     modifier: Modifier = Modifier
@@ -216,6 +218,7 @@ fun SettingsScreen(
                         onMoveUp = { onMoveUp(index) },
                         onMoveDown = { onMoveDown(index) },
                         onRoleSelected = { newRole -> onRoleChanged(folder.relativePath, newRole) },
+                        onEdit = { onEditFolder(folder) },
                         onRemove = { onRemoveFolder(folder.relativePath) },
                         modifier = Modifier.animateItem()
                     )
@@ -233,6 +236,7 @@ private fun FolderSettingCard(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRoleSelected: (FolderRole) -> Unit,
+    onEdit: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -293,8 +297,20 @@ private fun FolderSettingCard(
                     }
                 }
 
-                // Reorder Up / Down & Remove buttons
+                // Edit, Reorder Up / Down & Remove buttons
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("edit_folder_$slug")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Edit ${folder.name}"
+                        )
+                    }
+
                     IconButton(
                         onClick = onMoveUp,
                         enabled = index > 0,

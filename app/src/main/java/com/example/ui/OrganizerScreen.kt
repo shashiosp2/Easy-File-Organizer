@@ -54,6 +54,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.model.FolderConfig
 import com.example.model.FolderRole
 import com.example.model.OrganizedFileItem
 import com.example.model.StoragePermissionState
@@ -73,6 +74,7 @@ fun OrganizerScreen(
     var renameTarget by remember { mutableStateOf<OrganizedFileItem?>(null) }
     var deleteTarget by remember { mutableStateOf<OrganizedFileItem?>(null) }
     var addFolderDialogConfig by remember { mutableStateOf<Pair<FolderRole, Boolean>?>(null) }
+    var editFolderTarget by remember { mutableStateOf<FolderConfig?>(null) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshPermissionAndScan()
@@ -113,6 +115,7 @@ fun OrganizerScreen(
             onMoveUp = viewModel::moveFolderUp,
             onMoveDown = viewModel::moveFolderDown,
             onRoleChanged = viewModel::setFolderRole,
+            onEditFolder = { editFolderTarget = it },
             onRemoveFolder = viewModel::removeFolder,
             onResetDefaults = viewModel::resetDefaultFolders,
             modifier = modifier
@@ -349,9 +352,21 @@ fun OrganizerScreen(
             initialRole = initialRole,
             allowRoleSelection = allowRoleSelection,
             onDismiss = { addFolderDialogConfig = null },
-            onAddFolder = { name, role ->
-                viewModel.addFolder(name, role)
+            onAddFolder = { displayName, path, role ->
+                viewModel.addFolder(displayName, path, role)
                 addFolderDialogConfig = null
+            }
+        )
+    }
+
+    editFolderTarget?.let { target ->
+        EditFolderDialog(
+            folderName = target.name,
+            folderPath = target.relativePath,
+            onDismiss = { editFolderTarget = null },
+            onSave = { newName, newPath ->
+                viewModel.updateFolder(target.relativePath, newName, newPath)
+                editFolderTarget = null
             }
         )
     }

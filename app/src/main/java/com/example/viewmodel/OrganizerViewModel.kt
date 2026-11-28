@@ -296,9 +296,9 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
 
     // --- Folder Configuration & Settings Actions ---
 
-    fun addFolder(inputPath: String, role: FolderRole) {
+    fun addFolder(displayName: String, inputPath: String, role: FolderRole) {
         viewModelScope.launch {
-            val newFolder = configStore.normalizeRelativePath(inputPath, role)
+            val newFolder = configStore.normalizeFolderConfig(displayName, inputPath, role)
             if (currentConfig.folders.any { it.relativePath.equals(newFolder.relativePath, ignoreCase = true) }) {
                 _events.emit(OrganizerUiEvent.ShowMessage("Folder \"${newFolder.relativePath}\" is already configured"))
                 return@launch
@@ -312,8 +312,45 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
             val updatedFolders = currentConfig.folders + newFolder
             saveFoldersAndRescan(updatedFolders)
             _events.emit(
-                OrganizerUiEvent.ShowMessage("Added \"${newFolder.name}\" as ${role.name.lowercase().replaceFirstChar { it.uppercase() }}")
+                OrganizerUiEvent.ShowMessage("Added \"${newFolder.name}\" (${newFolder.relativePath})")
             )
+        }
+    }
+
+    fun updateFolder(oldRelativePath: String, newDisplayName: String, newInputPath: String) {
+        viewModelScope.launch {
+            val existing = currentConfig.folders.firstOrNull { it.relativePath == oldRelativePath } ?: return@launch
+            val normalized = configStore.normalizeFolderConfig(
+                displayName = newDisplayName,
+                inputPath = newInputPath.ifBlank { oldRelativePath },
+                defaultRole = existing.role
+            )
+
+            val duplicate = currentConfig.folders.any {
+                it.relativePath != oldRelativePath &&
+                    it.relativePath.equals(normalized.relativePath, ignoreCase = true)
+            }
+            if (duplicate) {
+                _events.emit(OrganizerUiEvent.ShowMessage("Folder \"${normalized.relativePath}\" is already configured"))
+                return@launch
+            }
+
+            if (normalized.relativePath != oldRelativePath) {
+                repository.ensureDirectoryExists(normalized).onFailure { error ->
+                    _events.emit(OrganizerUiEvent.ShowMessage(error.message ?: "Could not access folder"))
+                    return@launch
+                }
+            }
+
+            val updatedFolders = currentConfig.folders.map { folder ->
+                if (folder.relativePath == oldRelativePath) {
+                    normalized.copy(role = existing.role)
+                } else {
+                    folder
+                }
+            }
+            saveFoldersAndRescan(updatedFolders)
+            _events.emit(OrganizerUiEvent.ShowMessage("Updated \"${normalized.name}\""))
         }
     }
 

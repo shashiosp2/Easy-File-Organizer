@@ -140,9 +140,10 @@ fun AddFolderDialog(
     initialRole: FolderRole,
     allowRoleSelection: Boolean,
     onDismiss: () -> Unit,
-    onAddFolder: (String, FolderRole) -> Unit
+    onAddFolder: (displayName: String, path: String, role: FolderRole) -> Unit
 ) {
-    var folderInput by remember { mutableStateOf("") }
+    var pathInput by remember { mutableStateOf("") }
+    var nameInput by remember { mutableStateOf("") }
     var selectedRole by remember(initialRole) { mutableStateOf(initialRole) }
 
     AlertDialog(
@@ -153,20 +154,26 @@ fun AddFolderDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = if (selectedRole == FolderRole.OUTBOX) {
-                        "Enter a folder name or relative path (e.g., Receipts or Work/Invoices)."
-                    } else {
-                        "Enter an existing or new folder path under storage (e.g., Screenshots or Recordings)."
-                    },
+                    text = "Enter a storage folder path (e.g., Download/Quick Share) and an optional short display name (e.g., quickshare).",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 OutlinedTextField(
-                    value = folderInput,
-                    onValueChange = { folderInput = it },
+                    value = pathInput,
+                    onValueChange = { pathInput = it },
                     singleLine = true,
-                    label = { Text("Folder name or path") },
+                    label = { Text("Folder path (e.g., Download/Quick Share)") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("new_folder_path_input")
+                )
+
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    singleLine = true,
+                    label = { Text("Display name (optional, e.g., quickshare)") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("new_folder_name_input")
@@ -219,11 +226,63 @@ fun AddFolderDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onAddFolder(folderInput, selectedRole) },
-                enabled = folderInput.isNotBlank(),
+                onClick = { onAddFolder(nameInput, pathInput, selectedRole) },
+                enabled = pathInput.isNotBlank() || nameInput.isNotBlank(),
                 modifier = Modifier.testTag("confirm_create_folder_button")
             ) {
                 Text("Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun EditFolderDialog(
+    folderName: String,
+    folderPath: String,
+    onDismiss: () -> Unit,
+    onSave: (newName: String, newPath: String) -> Unit
+) {
+    var nameInput by remember(folderPath) { mutableStateOf(folderName) }
+    var pathInput by remember(folderPath) { mutableStateOf(folderPath) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Folder") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    singleLine = true,
+                    label = { Text("Display name") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_folder_name_input")
+                )
+                OutlinedTextField(
+                    value = pathInput,
+                    onValueChange = { pathInput = it },
+                    singleLine = true,
+                    label = { Text("Folder path") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_folder_path_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(nameInput, pathInput) },
+                enabled = pathInput.isNotBlank() && nameInput.isNotBlank(),
+                modifier = Modifier.testTag("confirm_edit_folder_button")
+            ) {
+                Text("Save")
             }
         },
         dismissButton = {

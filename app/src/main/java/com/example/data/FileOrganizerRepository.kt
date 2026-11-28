@@ -63,15 +63,19 @@ class FileOrganizerRepository(
             val seenFilePaths = HashSet<String>()
 
             if (dir.exists() && dir.isDirectory) {
-                scanDirectoryRecursively(
-                    dir = dir,
-                    inboxRoot = dir,
-                    storageRoot = root,
-                    outboxCanonicalPaths = outboxCanonicalPaths,
-                    depth = 0,
-                    results = scannedFiles,
-                    seenPaths = seenFilePaths
-                )
+                val canonical = runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath }
+                val isInsideOutbox = canonical in outboxCanonicalPaths ||
+                    outboxCanonicalPaths.any { canonical.startsWith("$it${File.separator}") }
+
+                if (!isInsideOutbox) {
+                    // Direct files only — do not show files inside nested folders
+                    val children = dir.listFiles().orEmpty()
+                    for (child in children) {
+                        if (child.isFile && !child.name.startsWith(".")) {
+                            classifyAndAdd(child, dir, root, scannedFiles, seenFilePaths)
+                        }
+                    }
+                }
             }
 
             val sorted = scannedFiles.sortedByDescending { it.lastModified }
@@ -87,47 +91,6 @@ class FileOrganizerRepository(
         }
 
         folderItems to filesByPath
-    }
-
-    private fun scanDirectoryRecursively(
-        dir: File,
-        inboxRoot: File,
-        storageRoot: File,
-        outboxCanonicalPaths: Set<String>,
-        depth: Int,
-        results: MutableList<OrganizedFileItem>,
-        seenPaths: MutableSet<String>
-    ) {
-        if (depth > MAX_SCAN_DEPTH) return
-        val canonical = runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath }
-
-        // Skip any folder marked as Outbox so organized files never loop back into Inbox
-        if (canonical in outboxCanonicalPaths || outboxCanonicalPaths.any { canonical.startsWith("$it${File.separator}") }) {
-            return
-        }
-
-        val dirNameLower = dir.name.lowercase(Locale.US)
-        if (dir.name.startsWith(".") || dirNameLower in SKIPPED_DIR_NAMES) {
-            return
-        }
-
-        val children = dir.listFiles() ?: return
-        for (child in children) {
-            if (child.name.startsWith(".")) continue
-            if (child.isDirectory) {
-                scanDirectoryRecursively(
-                    dir = child,
-                    inboxRoot = inboxRoot,
-                    storageRoot = storageRoot,
-                    outboxCanonicalPaths = outboxCanonicalPaths,
-                    depth = depth + 1,
-                    results = results,
-                    seenPaths = seenPaths
-                )
-            } else if (child.isFile) {
-                classifyAndAdd(child, inboxRoot, storageRoot, results, seenPaths)
-            }
-        }
     }
 
     private fun classifyAndAdd(

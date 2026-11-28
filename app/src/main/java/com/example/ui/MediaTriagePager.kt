@@ -5,8 +5,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -452,17 +455,31 @@ private fun PhotoPreviewBody(file: File) {
                 )
             }
             .pointerInput(file.absolutePath) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val newScale = (scale * zoom).coerceIn(1f, 4f)
-                    scale = newScale
-                    offset = if (newScale > 1.05f) {
-                        Offset(
-                            x = (offset.x + pan.x).coerceIn(-300f, 300f),
-                            y = (offset.y + pan.y).coerceIn(-300f, 300f)
-                        )
-                    } else {
-                        Offset.Zero
-                    }
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        if (pressedCount >= 2 || scale > 1.05f) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val newScale = (scale * zoomChange).coerceIn(1f, 4f)
+                            scale = newScale
+                            offset = if (newScale > 1.05f) {
+                                Offset(
+                                    x = (offset.x + panChange.x).coerceIn(-350f, 350f),
+                                    y = (offset.y + panChange.y).coerceIn(-350f, 350f)
+                                )
+                            } else {
+                                Offset.Zero
+                            }
+                            if (pressedCount >= 2 || scale > 1.05f) {
+                                event.changes.forEach { change ->
+                                    if (change.pressed) change.consume()
+                                }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             },
         contentAlignment = Alignment.Center
