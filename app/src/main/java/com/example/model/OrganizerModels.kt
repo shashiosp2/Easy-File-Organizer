@@ -146,7 +146,9 @@ data class OrganizerUiState(
     val inspectedOutboxFolder: OutboxFolder? = null,
     val inspectedOutboxFiles: List<OutboxFileEntry> = emptyList(),
     val organizedThisSession: Int = 0,
-    val lastUndoMove: UndoableMove? = null
+    val lastUndoMove: UndoableMove? = null,
+    val statusMessage: String? = null,
+    val statusIsError: Boolean = false
 ) {
     val selectedInboxFolder: InboxFolderItem?
         get() = inboxFolders.firstOrNull { it.config.relativePath == selectedInboxPath }

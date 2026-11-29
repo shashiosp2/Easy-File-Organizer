@@ -20,19 +20,12 @@ import com.example.model.OutboxFolder
 import com.example.model.StoragePermissionState
 import com.example.model.TextPreviewContent
 import com.example.model.UndoableMove
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
-
-sealed interface OrganizerUiEvent {
-    data class ShowMessage(val message: String, val canUndo: Boolean = false) : OrganizerUiEvent
-}
 
 class OrganizerViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -43,9 +36,6 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
         OrganizerUiState(configFilePath = configStore.getConfigFile().absolutePath)
     )
     val uiState: StateFlow<OrganizerUiState> = _uiState.asStateFlow()
-
-    private val _events = MutableSharedFlow<OrganizerUiEvent>()
-    val events: SharedFlow<OrganizerUiEvent> = _events.asSharedFlow()
 
     private var currentConfig: AppConfig = AppConfig()
     private var hasAutoSelectedInitialInbox = false
@@ -139,10 +129,9 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
             currentConfig = updatedConfig
             _uiState.update { it.copy(isDarkMode = updatedConfig.darkMode) }
             configStore.saveConfig(updatedConfig).onFailure { error ->
-                _events.emit(
-                    OrganizerUiEvent.ShowMessage(
-                        error.message ?: "Could not save theme setting to .easyfileorganizer"
-                    )
+                postStatus(
+                    error.message ?: "Could not save theme setting to .easyfileorganizer",
+                    isError = true
                 )
             }
         }
@@ -196,20 +185,13 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
                             movedFile = movedFile,
                             folderName = folder.name,
                             inboxPath = activeInboxPath
-                        )
+                        ),
+                        statusMessage = "Moved \"${activeFile.name}\" to ${folder.name}",
+                        statusIsError = false
                     )
                 }
-
-                _events.emit(
-                    OrganizerUiEvent.ShowMessage(
-                        message = "Moved \"${activeFile.name}\" to ${folder.name}",
-                        canUndo = true
-                    )
-                )
             }.onFailure { error ->
-                _events.emit(
-                    OrganizerUiEvent.ShowMessage(error.message ?: "Failed to move file")
-                )
+                postStatus(error.message ?: "Failed to move file", isError = true)
             }
         }
     }
@@ -230,10 +212,15 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
                 val restoredIdx = _uiState.value.filesByInboxPath[undoMove.inboxPath]
                     ?.indexOfFirst { it.path == restoredFile.absolutePath }
                     ?.takeIf { it >= 0 } ?: 0
-                _uiState.update { it.copy(activeFileIndex = restoredIdx) }
-                _events.emit(OrganizerUiEvent.ShowMessage("Restored \"${restoredFile.name}\""))
+                _uiState.update {
+                    it.copy(
+                        activeFileIndex = restoredIdx,
+                        statusMessage = "Restored \"${restoredFile.name}\"",
+                        statusIsError = false
+                    )
+                }
             }.onFailure { error ->
-                _events.emit(OrganizerUiEvent.ShowMessage(error.message ?: "Could not undo move"))
+                postStatus(error.message ?: "Could not undo move", isError = true)
             }
         }
     }
@@ -255,11 +242,16 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
                         lastModified = renamedFile.lastModified()
                     )
                     updatedMap[activeInboxPath] = currentList
-                    _uiState.update { it.copy(filesByInboxPath = updatedMap) }
+                    _uiState.update {
+                        it.copy(
+                            filesByInboxPath = updatedMap,
+                            statusMessage = "Renamed to \"${renamedFile.name}\"",
+                            statusIsError = false
+                        )
+                    }
                 }
-                _events.emit(OrganizerUiEvent.ShowMessage("Renamed to \"${renamedFile.name}\""))
             }.onFailure { error ->
-                _events.emit(OrganizerUiEvent.ShowMessage(error.message ?: "Could not rename file"))
+                postStatus(error.message ?: "Could not rename file", isError = true)
             }
         }
     }
@@ -284,12 +276,13 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
                     it.copy(
                         inboxFolders = updatedInboxFolders,
                         filesByInboxPath = updatedMap,
-                        activeFileIndex = nextIndex
+                        activeFileIndex = nextIndex,
+                        statusMessage = "Deleted \"${item.name}\"",
+                        statusIsError = false
                     )
                 }
-                _events.emit(OrganizerUiEvent.ShowMessage("Deleted \"${item.name}\""))
             }.onFailure { error ->
-                _events.emit(OrganizerUiEvent.ShowMessage(error.message ?: "Could not delete file"))
+                postStatus(error.message ?: "Could not delete file", isError = true)
             }
         }
     }
@@ -300,20 +293,18 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val newFolder = configStore.normalizeFolderConfig(displayName, inputPath, role)
             if (currentConfig.folders.any { it.relativePath.equals(newFolder.relativePath, ignoreCase = true) }) {
-                _events.emit(OrganizerUiEvent.ShowMessage("Folder \"${newFolder.relativePath}\" is already configured"))
+                postStatus("Folder \"${newFolder.relativePath}\" is already configured", isError = true)
                 return@launch
             }
 
             repository.ensureDirectoryExists(newFolder).onFailure { error ->
-                _events.emit(OrganizerUiEvent.ShowMessage(error.message ?: "Could not create folder"))
+                postStatus(error.message ?: "Could not create folder", isError = true)
                 return@launch
             }
 
             val updatedFolders = currentConfig.folders + newFolder
             saveFoldersAndRescan(updatedFolders)
-            _events.emit(
-                OrganizerUiEvent.ShowMessage("Added \"${newFolder.name}\" (${newFolder.relativePath})")
-            )
+            postStatus("Added \"${newFolder.name}\" (${newFolder.relativePath})")
         }
     }
 
@@ -331,13 +322,13 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
                     it.relativePath.equals(normalized.relativePath, ignoreCase = true)
             }
             if (duplicate) {
-                _events.emit(OrganizerUiEvent.ShowMessage("Folder \"${normalized.relativePath}\" is already configured"))
+                postStatus("Folder \"${normalized.relativePath}\" is already configured", isError = true)
                 return@launch
             }
 
             if (normalized.relativePath != oldRelativePath) {
                 repository.ensureDirectoryExists(normalized).onFailure { error ->
-                    _events.emit(OrganizerUiEvent.ShowMessage(error.message ?: "Could not access folder"))
+                    postStatus(error.message ?: "Could not access folder", isError = true)
                     return@launch
                 }
             }
@@ -350,7 +341,7 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
             saveFoldersAndRescan(updatedFolders)
-            _events.emit(OrganizerUiEvent.ShowMessage("Updated \"${normalized.name}\""))
+            postStatus("Updated \"${normalized.name}\"")
         }
     }
 
@@ -387,14 +378,14 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
         val updatedFolders = currentConfig.folders.filterNot { it.relativePath == relativePath }
         viewModelScope.launch {
             saveFoldersAndRescan(updatedFolders)
-            _events.emit(OrganizerUiEvent.ShowMessage("Removed folder from organizer list"))
+            postStatus("Removed folder from organizer list")
         }
     }
 
     fun resetDefaultFolders() {
         viewModelScope.launch {
             saveFoldersAndRescan(AppConfig.defaultFolders())
-            _events.emit(OrganizerUiEvent.ShowMessage("Restored default Inbox and Outbox folders"))
+            postStatus("Restored default Inbox and Outbox folders")
         }
     }
 
@@ -402,7 +393,7 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
         val updatedConfig = currentConfig.copy(folders = updatedFolders)
         currentConfig = updatedConfig
         configStore.saveConfig(updatedConfig).onFailure { error ->
-            _events.emit(OrganizerUiEvent.ShowMessage(error.message ?: "Failed to save .easyfileorganizer"))
+            postStatus(error.message ?: "Failed to save .easyfileorganizer", isError = true)
         }
         performScanWithCurrentConfig()
     }
@@ -437,9 +428,9 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
                 val updatedEntries = repository.listOutboxFiles(currentFolder.directory)
                 _uiState.update { it.copy(inspectedOutboxFiles = updatedEntries) }
                 performScanWithCurrentConfig()
-                _events.emit(OrganizerUiEvent.ShowMessage("Returned \"${file.name}\" to Download"))
+                postStatus("Returned \"${file.name}\" to Download")
             }.onFailure { error ->
-                _events.emit(OrganizerUiEvent.ShowMessage(error.message ?: "Failed to restore file"))
+                postStatus(error.message ?: "Failed to restore file", isError = true)
             }
         }
     }
@@ -455,11 +446,19 @@ class OrganizerViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     "Sample files already exist on storage"
                 }
-                _events.emit(OrganizerUiEvent.ShowMessage(msg))
+                postStatus(msg)
             }.onFailure { error ->
-                _events.emit(OrganizerUiEvent.ShowMessage(error.message ?: "Failed to create sample files"))
+                postStatus(error.message ?: "Failed to create sample files", isError = true)
             }
         }
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null, statusIsError = false) }
+    }
+
+    private fun postStatus(message: String, isError: Boolean = false) {
+        _uiState.update { it.copy(statusMessage = message, statusIsError = isError) }
     }
 
     suspend fun loadTextPreview(file: File): TextPreviewContent {

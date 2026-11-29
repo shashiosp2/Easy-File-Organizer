@@ -1,5 +1,7 @@
 package com.example.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,34 +23,36 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -58,7 +62,6 @@ import com.example.model.FolderConfig
 import com.example.model.FolderRole
 import com.example.model.OrganizedFileItem
 import com.example.model.StoragePermissionState
-import com.example.viewmodel.OrganizerUiEvent
 import com.example.viewmodel.OrganizerViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,7 +71,6 @@ fun OrganizerScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     var showSettings by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<OrganizedFileItem?>(null) }
@@ -78,24 +80,6 @@ fun OrganizerScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshPermissionAndScan()
-    }
-
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is OrganizerUiEvent.ShowMessage -> {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    val result = snackbarHostState.showSnackbar(
-                        message = event.message,
-                        actionLabel = if (event.canUndo) "Undo" else null,
-                        duration = SnackbarDuration.Short
-                    )
-                    if (result == SnackbarResult.ActionPerformed && event.canUndo) {
-                        viewModel.undoLastMove()
-                    }
-                }
-            }
-        }
     }
 
     if (uiState.permissionState != StoragePermissionState.Granted) {
@@ -124,82 +108,97 @@ fun OrganizerScreen(
         Scaffold(
             modifier = modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.statusBars,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            contentWindowInsets = WindowInsets(0.dp),
             topBar = {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Text(
-                                text = "${uiState.totalInboxCount} files in Inbox",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    actions = {
-                        if (uiState.organizedThisSession > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.padding(end = 4.dp)
-                            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                ) {
+                    // Dedicated single-line status update strip all the way at the top
+                    TopStatusUpdateLine(
+                        statusMessage = uiState.statusMessage,
+                        isError = uiState.statusIsError,
+                        canUndo = uiState.lastUndoMove != null,
+                        totalInboxCount = uiState.totalInboxCount,
+                        onUndoClick = viewModel::undoLastMove,
+                        onDismiss = viewModel::clearStatusMessage
+                    )
+
+                    TopAppBar(
+                        windowInsets = WindowInsets(0.dp),
+                        title = {
+                            Column {
                                 Text(
-                                    text = "${uiState.organizedThisSession} sorted",
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                                Text(
+                                    text = "${uiState.totalInboxCount} files in Inbox",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        }
+                        },
+                        actions = {
+                            if (uiState.organizedThisSession > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.padding(end = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "${uiState.organizedThisSession} sorted",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
 
-                        // Dark / Light Mode toggle right beside Refresh
-                        IconButton(
-                            onClick = viewModel::toggleDarkMode,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("theme_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = if (uiState.isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = stringResource(R.string.toggle_theme)
-                            )
-                        }
+                            IconButton(
+                                onClick = viewModel::toggleDarkMode,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("theme_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (uiState.isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = stringResource(R.string.toggle_theme)
+                                )
+                            }
 
-                        IconButton(
-                            onClick = viewModel::rescanStorage,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("rescan_storage_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = stringResource(R.string.rescan_storage)
-                            )
-                        }
+                            IconButton(
+                                onClick = viewModel::rescanStorage,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("rescan_storage_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(R.string.rescan_storage)
+                                )
+                            }
 
-                        IconButton(
-                            onClick = { showSettings = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = stringResource(R.string.settings_title)
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                            IconButton(
+                                onClick = { showSettings = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = stringResource(R.string.settings_title)
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            titleContentColor = MaterialTheme.colorScheme.onBackground
+                        )
                     )
-                )
+                }
             }
         ) { innerPadding ->
             BoxWithConstraints(
@@ -378,5 +377,127 @@ fun OrganizerScreen(
             onDismiss = viewModel::closeOutboxInspector,
             onRestoreToInbox = viewModel::restoreOutboxFileToDownload
         )
+    }
+}
+
+@Composable
+private fun TopStatusUpdateLine(
+    statusMessage: String?,
+    isError: Boolean,
+    canUndo: Boolean,
+    totalInboxCount: Int,
+    onUndoClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val hasUpdate = statusMessage != null
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            isError -> MaterialTheme.colorScheme.errorContainer
+            hasUpdate -> MaterialTheme.colorScheme.primaryContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        label = "top_status_bg"
+    )
+    val fgColor = when {
+        isError -> MaterialTheme.colorScheme.onErrorContainer
+        hasUpdate -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .height(34.dp)
+            .testTag("top_status_bar"),
+        shape = RoundedCornerShape(10.dp),
+        color = bgColor,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (hasUpdate) fgColor.copy(alpha = 0.2f) else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = when {
+                        isError -> Icons.Rounded.ErrorOutline
+                        hasUpdate -> Icons.Rounded.CheckCircleOutline
+                        else -> Icons.Rounded.Info
+                    },
+                    contentDescription = null,
+                    tint = fgColor,
+                    modifier = Modifier.size(15.dp)
+                )
+
+                Text(
+                    text = statusMessage ?: "Ready • $totalInboxCount unorganized files",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (hasUpdate) FontWeight.SemiBold else FontWeight.Normal,
+                    color = fgColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (hasUpdate) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (canUndo) {
+                        Surface(
+                            onClick = onUndoClick,
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .height(24.dp)
+                                .testTag("top_undo_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Undo,
+                                    contentDescription = "Undo last move",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.undo_action),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss status",
+                            tint = fgColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
